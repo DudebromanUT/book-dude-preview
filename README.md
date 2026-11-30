@@ -8,4 +8,4 @@ Nothing is developed here. Each publish replaces `docs/` with a build of the bra
 
 So the two can't be confused or mixed up on the same phone, the test copy differs from the real app in four small ways: it is named Book Dude Test (Dude Test on the Home Screen), Fig-o-Clock's page title says Fig-o-Clock Test, the pets keep their own storage key, and its offline version is rebuilt to match. Everything else the app saves is already kept apart by its web address.
 
-Currently published: book-dude-next branch `gift-box` at 96fccb5 (gifts: Gift 30, Gift 60 and Give… on Today, with notes for the grown-ups), app version 11.26.43, unchanged apart from the above.
+Currently published: book-dude-next branch `settings-slim` at 75a8653 (Settings on a grown-up's phone: setup only, in four groups), app version 11.26.44, unchanged apart from the above.
