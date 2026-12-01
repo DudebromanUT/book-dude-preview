@@ -8,4 +8,4 @@ Nothing is developed here. Each publish replaces `docs/` with a build of the bra
 
 So the two can't be confused or mixed up on the same phone, the test copy differs from the real app in four small ways: it is named Book Dude Test (Dude Test on the Home Screen), Fig-o-Clock's page title says Fig-o-Clock Test, the pets keep their own storage key, and its offline version is rebuilt to match. Everything else the app saves is already kept apart by its web address.
 
-Currently published: book-dude-next branch `ask-cobol` at 9efcc0b (Ask COBOL from a book's page and from a search that finds nothing), app version 11.26.50, unchanged apart from the above.
+Currently published: book-dude-next branch `shorter-progress` at 36492ee (a shorter Progress: her week first, the details under More), app version 11.26.51, unchanged apart from the above.
