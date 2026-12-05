@@ -7,11 +7,11 @@
 import { C, $, esc, plural } from './util.js';
 import { state, saveSetting } from './state.js';
 import { confirmBox, toast, showBox, showConfirm } from './page.js';
-import { asGrownup, grownupHere } from './grownup.js';
+import { asGrownup, grownupHere, parentOn } from './grownup.js';
 import { saveReward, screenStatus, rewardPoints } from './money.js';
 import { alertClock, topics } from './alerts.js';
 import { WARN } from './ntfy.js';
-import { isGrownup } from './cloud.js';
+import { isGrownup, activeKidName } from './cloud.js';
 import { icon } from './icons.js';
 import { BY_ID } from './books.js';
 import { goTab, refreshJobs } from './tabs.js';
@@ -35,13 +35,15 @@ let dismissed = '';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The strip at the top of every tab: one slim line, and a bar that drains. On her device a tap on it opens a box with
-// the Fig-o-Clock and the grown-ups' buttons; on a grown-up's signed-in phone the buttons sit in the line. At 5
+// the Fig-o-Clock and the grown-ups' buttons; on a grown-up's signed-in phone, and on her device in parent mode, the
+// buttons sit in the line (pausing or stopping is one of the jobs a grown-up does most). At 5
 // minutes and again at 1 the line turns amber with a nudge (and two soft notes on her device), and when time runs out
 // it says "Done for now" for 10 minutes. The line is built again only when what it shows changes, and otherwise just
 // has its numbers updated, so a button being tapped is never redrawn out from under a finger.
 
 let built = '';
 let lastState = '';
+let lastPhase = '';
 let lastId = '';
 let lastLevel = 0;
 
@@ -67,7 +69,10 @@ function words(t, st, now) {
 
 const iconBtn = (act, label, inner, cls) => '<button type="button" class="icon-btn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '" aria-label="' + esc(label) + '">' + inner + '</button>';
 
-function stripHtml(t, st, now) {
+// Whether the clock's buttons sit right in the line: a grown-up's phone, or her device in parent mode.
+const buttonsHere = () => isGrownup() || parentOn();
+
+function stripHtml(t, st, now, grown) {
   if (st === 'up') {
     return '<button type="button" class="timer-line" data-act="timer-ok">' + icon('check', 'timer-icon') +
       '<span class="timer-main">Done for now</span> <span class="timer-sub">' + bank() + ' min saved for later</span></button>';
@@ -77,7 +82,7 @@ function stripHtml(t, st, now) {
   const line = icon(lv ? 'bell' : st === 'paused' ? 'pause' : 'clock', 'timer-icon') +
     '<span class="timer-main" id="timer-main">' + esc(main) + '</span> <span class="timer-sub" id="timer-sub">' + esc(sub) + '</span>';
   const bar = '<span class="timer-bar" aria-hidden="true"><i id="timer-bar"></i></span>';
-  if (!isGrownup()) return '<button type="button" class="timer-line" data-act="timer-open" aria-haspopup="dialog">' + line + '</button>' + bar;
+  if (!grown) return '<button type="button" class="timer-line" data-act="timer-open" aria-haspopup="dialog">' + line + '</button>' + bar;
   const plus = Math.min(15, bank());
   return '<div class="timer-line">' + line + '<span class="timer-btns">' +
     (st === 'paused' ? iconBtn('timer-resume', 'Resume', icon('play')) : iconBtn('timer-pause', 'Pause', icon('pause'))) +
@@ -104,15 +109,18 @@ export function paintTimer() {
   lastState = st;
   lastId = t ? t.id : '';
   if (st === 'up' && (dismissed === t.id || now - C.timerEnds(t) > 10 * 60000)) st = 'none';
+  // Whatever shows the clock's state elsewhere (the FIG card on the Games tab) hears when it starts, pauses or ends.
+  const phase = st === 'running' || st === 'paused' ? st : 'off';
+  if (phase !== lastPhase) { lastPhase = phase; document.dispatchEvent(new window.Event('book-dude:clock')); }
   if (st === 'none') {
     if (!box.hidden) { box.hidden = true; box.innerHTML = ''; built = ''; }
     return;
   }
-  const grown = isGrownup();
+  const grown = buttonsHere();
   const key = [st, t.id, t.minutes, t.start, lv, grown, grown ? Math.min(15, bank()) : 0].join('|');
   if (key !== built) {
     box.className = 'banner timer ' + st + (lv ? ' warn' : '');
-    box.innerHTML = stripHtml(t, st, now);
+    box.innerHTML = stripHtml(t, st, now, grown);
     box.hidden = false;
     built = key;
   } else if (st !== 'up') {
@@ -125,15 +133,33 @@ export function paintTimer() {
   if (b) b.style.width = barWidth(t, now) + '%';
 }
 
+// The clock in a link, after #: s (r running, p paused), m (minutes on it), e (when it ends) or l (seconds left, paused),
+// b (her bank), n (her name, when it isn't Maddy) and k (her alerts' ntfy topic, for news of a pause, more minutes or
+// a stop). The Fig-o-Clock reads it, and so does FIG (docs/app/games.js).
+function clockParts(t, st, now, name) {
+  const parts = ['s=' + (st === 'paused' ? 'p' : 'r'), 'm=' + t.minutes,
+    st === 'paused' ? 'l=' + Math.round(C.timerLeft(t, now) / 1000) : 'e=' + Math.round(C.timerEnds(t) / 1000), 'b=' + bank()];
+  if (name !== 'Maddy') parts.push('n=' + encodeURIComponent(name));
+  const to = topics();
+  if (to && to.kid) parts.push('k=' + to.kid);
+  return parts;
+}
+
+/** A game that counts on her clock (FIG): its link with the clock in it, while the clock runs with a minute or more
+ * left, or '' when it doesn't. It also carries bd=1 (from Book Dude), t (when the link was made, so FIG can tell an
+ * older alert from a newer one), back (this copy of Book Dude, to go back to), and her name as her grown-ups gave it. */
+export function clockGameLink(href) {
+  const t = current(), now = Date.now();
+  if (C.timerState(t, now) !== 'running' || C.timerLeft(t, now) < 60000) return '';
+  const name = (activeKidName() || herName()).slice(0, 14);
+  return href + '#' + ['bd=1'].concat(clockParts(t, 'running', now, name),
+    ['t=' + Math.floor(now / 1000), 'back=' + encodeURIComponent(new URL('./', document.baseURI).pathname)]).join('&');
+}
+
 // The box a tap on her line opens: the Fig-o-Clock (it fills the screen and stays awake, to stand by the TV), and the
 // grown-ups' buttons, which ask for the passcode as always.
 function figHref(t, st, now) {
-  const parts = ['s=' + (st === 'paused' ? 'p' : 'r'), 'm=' + t.minutes,
-    st === 'paused' ? 'l=' + Math.round(C.timerLeft(t, now) / 1000) : 'e=' + Math.round(C.timerEnds(t) / 1000), 'b=' + bank()];
-  if (herName() !== 'Maddy') parts.push('n=' + encodeURIComponent(herName()));
-  const to = topics();
-  if (to && to.kid) parts.push('k=' + to.kid);
-  return new URL('timer/', document.baseURI).href + '#' + parts.join('&');
+  return new URL('timer/', document.baseURI).href + '#' + clockParts(t, st, now, herName()).join('&');
 }
 const boxBtn = (act, label) => '<button type="button" class="btn" data-act="' + act + '">' + esc(label) + '</button>';
 function openClock() {
